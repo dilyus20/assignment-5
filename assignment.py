@@ -1,78 +1,97 @@
-def read_amount(text):
-    text=text.strip()
-    if not text.isdigit():
-        raise ValueError("amount must be a whole number")
+import json
+from math import floor
+
+def parse_line(line):
+    parts = line.strip("\n").split(',')
+
+    if len(parts) != 2:
+        raise ValueError("expected 2 values")
     
-    number=int(text)
-    if number < 1 or number > 10:
-        raise ValueError("amount must be from 1 to 10")
-    return number
+    name = parts[0].strip()
+    hours_str = parts[1].strip()
+
+    if not hours_str.isdigit():
+        raise ValueError("hours must be a whole number")
+    
+    hours = int(hours_str)
+    if hours < 1 or hours > 12:
+        raise ValueError("hours must be from 1 to 12")
+
+    return (name, hours)
 
 
-def sell(stock, title, amount):
-    copies = stock[title]
-    if amount > copies:
-        raise ValueError(f"only {copies} left")
-    stock[title] = copies - amount
+def meals_earned(hours):
+    return floor(hours / 4)
 
 
-def handle_line(stock, line):
-    if line.count(":") != 1:
-        raise ValueError("use the format 'title: amount'")
-    title, amount = line.split(":")
-    title = title.strip().lower()
-    amount = read_amount(amount)
-    sell(stock, title, amount)
-    return (title, amount)
-
-
-stock = {"python": 5, "algebra": 3, "physics": 4, "history": 2}
-sold={}
-accepted = 0
-rejected = 0
-while True:
-    sale = input("Enter a sale: ")
-    if sale.strip().lower() == 'done':
-        break
-
+def load_totals(filename):
     try:
-        title, amount = handle_line(stock, sale)
-    except ValueError as error:
-        print(f"{sale} -> {error}")
-        rejected += 1
-    except KeyError as error:
-        print(f"{sale} -> unknown book {error}")
-        rejected += 1
+        with open(filename, "r") as file:
+            return json.load(file)       
+    except FileNotFoundError:
+        return {}
+
+totals = load_totals("totals.json")
+
+lines = []
+found = True
+
+try:
+    with open("today.csv", "r") as file:
+        header = file.readline()
+        for line in file:
+            lines.append(line)
+except FileNotFoundError:
+    print("File today.csv not found")
+    found = False
+
+if found:
+    accepted = 0
+    rejected = 0
+    today_hours = 0
+    errors = []
+
+    for index, line in enumerate(lines, start=2):
+        if line.strip() == '':
+            continue
+        try:
+            volunteer, hours = parse_line(line)
+        except ValueError as error:
+            rejected += 1
+            errors.append(f"line {index}: {error}")
+        else:
+            totals[volunteer] = totals.get(volunteer, 0) + hours
+            today_hours += hours
+            accepted += 1
+
+
+    with open("errors.txt", "w") as file:
+        for error in errors:
+            file.write(f"{error}\n")
+
+    with open("totals.json", "w") as file:
+        json.dump(totals, file, indent=2)
+
+    with open("history.txt", "a") as file:
+        file.write(f"{accepted} accepted, {rejected} rejected, {today_hours} hours\n")
+
+
+    print(f"Accepted shifts: {accepted}")
+    print(f"Rejected shifts: {rejected}")
+    print(f"Hours today: {today_hours}")
+    print(f"Free meals earned: {meals_earned(today_hours)}")
+
+    if not totals:
+        print("Totals: none")
     else:
-        sold[title] = sold.get(title, 0) + amount
-        accepted += 1
-        print(f"{sale} -> sold")
+        print("Totals:")
+        for name, hours in totals.items():
+            print(f"  {name}: {hours}")
 
-print(f"Accepted sales: {accepted}")
-print(f"Rejected sales: {rejected}")
-
-
-if not sold:
-    print("Sold: none")
-else:
-    print("Sold:")
-    for title, copies in sold.items():
-        print(f"  {title}: {copies}")
-
-    best_seller = None
-    best_seller_count = -1
-    for title, count in sold.items():
-        if count > best_seller_count:
-            best_seller_count = count
-            best_seller = title
-    print(f'Best seller: {best_seller} ({best_seller_count} copies)')
-
-out_of_stock = []
-for title, count in stock.items():
-    if count == 0:
-        out_of_stock.append(title)
-
-if not out_of_stock:
-    print("Out of stock: none")
-else:
-    print(f"Out of stock: {', '.join(out_of_stock)}")
+        top_volunteer = None
+        top_hours = 0
+        for name, hours in totals.items():
+            if hours > top_hours:
+                top_hours = hours
+                top_volunteer = name
+        print(f"Top volunteer: {top_volunteer} ({top_hours} hours)")
